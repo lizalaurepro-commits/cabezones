@@ -115,11 +115,6 @@
 		"spriteSourceSize": {"x":0,"y":0,"w":137,"h":86},
 		"sourceSize": {"w":137,"h":86}
 	},
-	"cl_ad_over.png": {
-		"frame": {"x":908, "y":1001, "w":179, "h":122},
-		"spriteSourceSize": {"x":0,"y":0,"w":179,"h":122},
-		"sourceSize": {"w":179,"h":122}
-	},
 	"close_button_normal.png": {
 		"frame": {"x":1207, "y":1146, "w":34, "h":34},
 		"spriteSourceSize": {"x":0,"y":0,"w":34,"h":34},
