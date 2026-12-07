@@ -125,7 +125,8 @@ function patchSubsystems(GameCls){
   if(GameCls.languageManager&&GameCls.languageManager.texts){
     var extraTexts={
       24:{en:"Editor",es:"Editor",pt:"Editor",fr:"Éditeur",de:"Editor",ru:"Редактор",tr:"Editor"},
-      25:{en:"Championships",es:"Campeonatos",pt:"Campeonatos",fr:"Championnats",de:"Ligen",ru:"Турниры",tr:"Championships"}
+      25:{en:"Championships",es:"Campeonatos",pt:"Campeonatos",fr:"Championnats",de:"Ligen",ru:"Турниры",tr:"Championships"},
+      26:{en:"Online",es:"Online",pt:"Online",fr:"En ligne",de:"Online",ru:"Онлайн",tr:"Online"}
     };
     for(var lang in GameCls.languageManager.texts){
       for(var tid in extraTexts){
@@ -354,6 +355,89 @@ function patchWindows(GameCls){
       }
     }
   };
+
+  // Online P2P Host-Client Gameplay & HUD Integration
+  var gp=GameCls.gameplayManager;
+  if(gp){
+    var origStartGame=gp.startGame.bind(gp);
+    gp.startGame=function(phase){
+      if(window.FHOnline&&window.FHOnline.isActiveMatch&&window.FHOnline.isActiveMatch()){
+        if(window.FHOnline.isClientMatch()){
+          if(phase===l.Gameplay.PHASE_3) return;
+          origStartGame(phase);
+          return;
+        }
+        origStartGame(phase);
+        if(window.FHOnline.isHostMatch()){
+          if(phase===l.Gameplay.PHASE_2) window.FHOnline.onHostSendEvent("phase2");
+          else if(phase===l.Gameplay.PHASE_3) window.FHOnline.onHostSendEvent("phase3");
+        }
+        return;
+      }
+      origStartGame(phase);
+    };
+
+    var origResetGoal=gp.resetGameAfterGoal.bind(gp);
+    gp.resetGameAfterGoal=function(phase){
+      if(window.FHOnline&&window.FHOnline.isClientMatch&&window.FHOnline.isClientMatch()){
+        return;
+      }
+      origResetGoal(phase);
+      if(window.FHOnline&&window.FHOnline.isHostMatch&&window.FHOnline.isHostMatch()){
+        if(phase===l.Gameplay.PHASE_1){
+          window.FHOnline.onHostSendEvent("goal",{s1:this.scoreManager.player1Score,s2:this.scoreManager.player2Score});
+        }else if(phase===l.Gameplay.PHASE_2){
+          window.FHOnline.onHostSendEvent("goal_p2");
+        }else if(phase===l.Gameplay.PHASE_4){
+          window.FHOnline.onHostSendEvent("goal_p4");
+        }
+      }
+    };
+
+    var origEndGame=gp.endGame.bind(gp);
+    gp.endGame=function(aborted,cheat){
+      if(window.FHOnline&&window.FHOnline.isActiveMatch&&window.FHOnline.isActiveMatch()){
+        if(window.FHOnline.isHostMatch()){
+          window.FHOnline.onHostGameEnd(Boolean(aborted));
+        }
+        return;
+      }
+      origEndGame(aborted,cheat);
+    };
+  }
+
+  var igp=GameCls.windowManager&&GameCls.windowManager.gameplayWindow&&GameCls.windowManager.gameplayWindow.inGamePanel;
+  if(igp){
+    var origIgpInit=igp.init.bind(igp);
+    igp.init=function(){
+      if(window.FHOnline&&window.FHOnline.isActiveMatch&&window.FHOnline.isActiveMatch()){
+        igp.matchDuration=window.FHOnline.getMatchDuration();
+      }else{
+        igp.matchDuration=60;
+      }
+      origIgpInit();
+      if(window.FHOnline&&window.FHOnline.isActiveMatch&&window.FHOnline.isActiveMatch()){
+        var info=window.FHOnline.getMatchDisplayTeams();
+        var gmPanel=GameCls.graphicsManager;
+        gmPanel.changeTextFontSize(igp.team1TFID,info.p1Name.length>16?igp.teamTextSmallSize:igp.teamTextNormalSize);
+        gmPanel.changeText(igp.team1TFID,info.p1Name);
+        gmPanel.changeTextFontSize(igp.team2TFID,info.p2Name.length>16?igp.teamTextSmallSize:igp.teamTextNormalSize);
+        gmPanel.changeText(igp.team2TFID,info.p2Name);
+        gmPanel.setSpriteTexture(igp.team1LogoID,info.p1Logo||gmPanel.getTeamLogoPath(info.p1TeamId,28));
+        gmPanel.setSpriteTexture(igp.team2LogoID,info.p2Logo||gmPanel.getTeamLogoPath(info.p2TeamId,28));
+        igp.substitutionButton.hide();
+        if(window.FHOnline.isClientMatch()){
+          if(GameCls.timerManager.getTimer(igp.timerID)){
+            GameCls.timerManager.getTimer(igp.timerID).removeAllListeners("TIMER");
+            GameCls.timerManager.removeTimer(igp.timerID);
+          }
+          igp.pauseButton&&igp.pauseButton.hide();
+        }else{
+          igp.pauseButton&&igp.pauseButton.show();
+        }
+      }
+    };
+  }
 }
 
 function Game(){
@@ -897,13 +981,13 @@ function MainMenuWindow(){
     m.Game.graphicsManager.drawSprite("igrodel_logo",e.windowID,{x:10,y:530},{x:.8,y:.8},{x:0,y:.5});
     m.Game.graphicsManager.createText("activeChampMainMenuTF",new x.TextPattern(""),14,x.GraphicsManager.UI_BASIC_FONT,{x:610,y:118},"center",16106818,e.windowID);
 
-    e.continueChampButton=new u.SimpleTextButton("continueChampButtonMainMenu",u.SimpleTextButton.BIG,new x.TextPattern("{{21}}","u"),e.windowID,{x:490,y:145});
+    e.continueChampButton=new u.SimpleTextButton("continueChampButtonMainMenu",u.SimpleTextButton.BIG,new x.TextPattern("{{21}}","u"),e.windowID,{x:490,y:140});
     e.continueChampButton.addListener("action",function(){
       m.Game.gameplayManager.setGameType(v.Gameplay.ONEPLAYER_GAME);
       m.Game.windowManager.interWindowScreen.show(l.InterWindowScreen.UI_WINDOW_CHANGE,f.WindowManager.TOURNAMENT_WINDOW);
     });
 
-    e.newChampButton=new u.SimpleTextButton("newChampButtonMainMenu",u.SimpleTextButton.BIG,new x.TextPattern("{{20}}","u"),e.windowID,{x:490,y:192});
+    e.newChampButton=new u.SimpleTextButton("newChampButtonMainMenu",u.SimpleTextButton.BIG,new x.TextPattern("{{20}}","u"),e.windowID,{x:490,y:185});
     e.newChampButton.addListener("action",function(){
       m.Game.gameplayManager.setGameType(v.Gameplay.ONEPLAYER_GAME);
       var proceedToSelect=function(){
@@ -923,18 +1007,23 @@ function MainMenuWindow(){
       }
     });
 
-    e.twoPlayerGameButton=new u.SimpleTextButton("twoPlayerGameButtonMainMenu",u.SimpleTextButton.BIG,new x.TextPattern("{{23}}","u"),e.windowID,{x:490,y:239});
+    e.twoPlayerGameButton=new u.SimpleTextButton("twoPlayerGameButtonMainMenu",u.SimpleTextButton.BIG,new x.TextPattern("{{23}}","u"),e.windowID,{x:490,y:230});
     e.twoPlayerGameButton.addListener("action",function(){
       m.Game.gameplayManager.setGameType(v.Gameplay.TWOPLAYER_GAME);
       m.Game.windowManager.interWindowScreen.show(l.InterWindowScreen.UI_WINDOW_CHANGE,f.WindowManager.SELECT_TEAM_WINDOW_2P);
     });
 
-    e.editorButton=new u.SimpleTextButton("editorButtonMainMenu",u.SimpleTextButton.BIG,new x.TextPattern("{{24}}","u"),e.windowID,{x:490,y:286});
+    e.onlineButton=new u.SimpleTextButton("onlineButtonMainMenu",u.SimpleTextButton.BIG,new x.TextPattern("{{26}}","u"),e.windowID,{x:490,y:275});
+    e.onlineButton.addListener("action",function(){
+      if(window.FHOnline) window.FHOnline.open("hub");
+    });
+
+    e.editorButton=new u.SimpleTextButton("editorButtonMainMenu",u.SimpleTextButton.BIG,new x.TextPattern("{{24}}","u"),e.windowID,{x:490,y:320});
     e.editorButton.addListener("action",function(){
       if(window.FHEditor) window.FHEditor.open("teams");
     });
 
-    e.moreGamesButton=new u.SimpleTextButton("moreGamesButtonMainMenu",u.SimpleTextButton.BIG,new x.TextPattern("{{25}}","u"),e.windowID,{x:490,y:333});
+    e.moreGamesButton=new u.SimpleTextButton("moreGamesButtonMainMenu",u.SimpleTextButton.BIG,new x.TextPattern("{{25}}","u"),e.windowID,{x:490,y:365});
     e.moreGamesButton.addListener("action",function(){
       if(window.FHEditor) window.FHEditor.open("champs");
     });
@@ -942,6 +1031,7 @@ function MainMenuWindow(){
     e.buttons.push(e.continueChampButton);
     e.buttons.push(e.newChampButton);
     e.buttons.push(e.twoPlayerGameButton);
+    e.buttons.push(e.onlineButton);
     e.buttons.push(e.editorButton);
     e.buttons.push(e.moreGamesButton);
 
@@ -994,6 +1084,7 @@ ContactHandler.prototype.playBallSound=function(t,e){
 };
 ContactHandler.prototype.BeginContact=function(t){
   try{
+    if(window.FHOnline&&window.FHOnline.isClientMatch&&window.FHOnline.isClientMatch()) return;
     var e=t.GetFixtureA(),i=t.GetFixtureB(),n=e.GetUserData(),o=i.GetUserData();
     if(!n||!o) return;
     if(n.isThrowObj&&(o.isGoalPart||o.isFloor)) n.throwObj.canHit=!1;
@@ -1084,12 +1175,22 @@ function PhysicsEngine(){
   e.physLoop=function(){
     try{
       if(e.isPaused()||!e.world) return;
+      if(window.FHOnline&&window.FHOnline.isClientMatch&&window.FHOnline.isClientMatch()){
+        window.FHOnline.stepClientVisuals(e);
+        return;
+      }
+      if(window.FHOnline&&window.FHOnline.isHostMatch&&window.FHOnline.isHostMatch()){
+        window.FHOnline.applyRemoteHostInputs(e.playersManager);
+      }
       e.world.Step(e.timeStep,e.velocityIterations,e.positionIterations);
       e.world.ClearForces();
       e.ball&&e.ball.updateBall();
       e.fansThrow&&e.fansThrow.update();
       e.playersManager&&e.playersManager.updatePlayers();
       e.playersManager&&e.playersManager.AIFlag&&e.playersManager.aiPlayer&&e.playersManager.updateAIPlayer();
+      if(window.FHOnline&&window.FHOnline.isHostMatch&&window.FHOnline.isHostMatch()){
+        window.FHOnline.broadcastHostSnapshot(e);
+      }
       e.useDebugGraphics&&e.world.DrawDebugData();
     }catch(err){L.Game.errorsManager.logError(16,err.message);}
   };
@@ -1113,10 +1214,15 @@ PhysicsEngine.prototype.initPhysics=function(){
       this.debugDraw.SetFlags(c.e_shapeBit|c.e_jointBit);
       this.world.SetDebugDraw(this.debugDraw);
     }
+    if(window.FHOnline&&window.FHOnline.isActiveMatch&&window.FHOnline.isActiveMatch()){
+      this.gameSettings=window.FHOnline.getMatchSettings();
+    }
     this.createPhys();
     this.addStaticArt();
     this.createPlayers();
-    this.createGoals();
+    if(!(window.FHOnline&&window.FHOnline.isClientMatch&&window.FHOnline.isClientMatch())){
+      this.createGoals();
+    }
     this.runPhysLoop();
     if(this.gameSettings.weather) this.weatherController=new M.WeatherController();
     if(this.gameSettings.angry_fans) this.fansThrow=new D.FansThrow(this.physScale,this.world);
@@ -1516,7 +1622,10 @@ Player.prototype.createGraphics=function(){
   try{
     this.parentWindowID=p.Game.windowManager.gameplayWindow.windowID;
     var shID,ftID,vwID,texPath,scaleObj;
-    if(p.Game.gameplayManager.getGameType()==y.Gameplay.ONEPLAYER_GAME){
+    if(window.FHOnline&&window.FHOnline.isActiveMatch&&window.FHOnline.isActiveMatch()){
+      var oh=window.FHOnline.getPlayerHeads();
+      texPath=this.playerName==="player1"?oh.player1:oh.player2;
+    }else if(p.Game.gameplayManager.getGameType()==y.Gameplay.ONEPLAYER_GAME){
       var gs=p.Game.windowManager.gameSettingsWindow.getGameSettings();
       var p1Tex=gs.playerTexturePath,p2Tex=p.Game.champ.getOpponentViewPath();
       this.footballerID=this.playerName==="player1"?gs.playerID:p.Game.champ.getOpponentTeamInstance().getCurrentPlayerGlobalID();
@@ -1696,7 +1805,14 @@ PlayersManager.prototype.getPCPlayer=function(){return this.players.player2;};
 PlayersManager.prototype.createPlayer=function(t,e,i,n,o){
   try{
     var a=p.Game.gameplayManager.getGameType()==y.Gameplay.ONEPLAYER_GAME?"controls3":i==="player1"?"controls1":"controls2";
-    this.players[i]=new Player(t,e,i,this.params[a],n,o);
+    var isOnl=Boolean(window.FHOnline&&window.FHOnline.isActiveMatch&&window.FHOnline.isActiveMatch());
+    if(isOnl){ a="controls3"; }
+    var pl=new Player(t,e,i,this.params[a],n,o);
+    if(isOnl){
+      if(window.FHOnline.isHostMatch()&&i==="player2") pl.useKeyboard=!1;
+      else if(window.FHOnline.isClientMatch()) pl.useKeyboard=!1;
+    }
+    this.players[i]=pl;
   }catch(err){p.Game.errorsManager.logError(33,err.message);}
 };
 PlayersManager.prototype.updatePlayers=function(){for(var t in this.players)this.players[t]&&this.players[t].update();};
